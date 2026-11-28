@@ -244,6 +244,32 @@ fn shift_pattern_swaps_neighbours() {
 }
 
 #[test]
+fn move_pattern_places_before_target_or_at_end() {
+    let mut c = db();
+    create_topic(&mut c, "T", "").unwrap();
+    let t = topic_id(&c, "t");
+    for n in ["A", "B", "C", "D"] {
+        create_pattern(&mut c, t, n).unwrap();
+    }
+    let id = |c: &Connection, n: &str| -> i64 { c.query_row("select id from patterns where name = ?1", [n], |r| r.get(0)).unwrap() };
+    let names = |c: &Connection| -> Vec<String> {
+        c.prepare("select name from patterns order by sort_order")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let (a, b, d) = (id(&c, "A"), id(&c, "B"), id(&c, "D"));
+    move_pattern(&mut c, d, Some(b)).unwrap();
+    assert_eq!(names(&c), ["A", "D", "B", "C"]);
+    move_pattern(&mut c, a, None).unwrap();
+    assert_eq!(names(&c), ["D", "B", "C", "A"]);
+    move_pattern(&mut c, b, Some(b)).unwrap(); // before itself: stays put
+    assert_eq!(names(&c), ["D", "B", "C", "A"]);
+}
+
+#[test]
 fn deleting_pattern_unsorts_and_topic_cascades() {
     let mut c = db();
     create_topic(&mut c, "T", "").unwrap();

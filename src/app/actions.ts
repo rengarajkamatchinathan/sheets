@@ -129,6 +129,23 @@ export async function shiftPattern(id: number, dir: -1 | 1) {
   changedAndRefresh(TAGS.stats, TAGS.topic(list[0].topicId));
 }
 
+/** Moves a pattern before `beforeId` (null = to the end) within its topic, renumbering the topic's patterns. */
+export async function movePattern(id: number, beforeId: number | null) {
+  if (!Number.isInteger(id) || beforeId === id) return;
+  const list = await db
+    .select({ id: patterns.id, topicId: patterns.topicId })
+    .from(patterns)
+    .where(sql`${patterns.topicId} = (select ${patterns.topicId} from ${patterns} where ${patterns.id} = ${id})`)
+    .orderBy(asc(patterns.sortOrder), asc(patterns.id));
+  if (!list.some((x) => x.id === id)) return;
+  const ids = list.map((x) => x.id).filter((x) => x !== id);
+  const at = beforeId == null ? -1 : ids.indexOf(beforeId);
+  ids.splice(at === -1 ? ids.length : at, 0, id);
+  const [first, ...rest] = ids.map((pid, k) => db.update(patterns).set({ sortOrder: k }).where(eq(patterns.id, pid)));
+  await db.batch([first, ...rest]);
+  changedAndRefresh(TAGS.stats, TAGS.topic(list[0].topicId));
+}
+
 // ── Problems ────────────────────────────────────────────────────────────
 
 export type LinkLookup =

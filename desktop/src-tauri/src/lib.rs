@@ -219,6 +219,11 @@ async fn a_shift_pattern(db: State<'_, Db>, id: i64, dir: i64) -> Result<()> {
     db.write(|c| actions::shift_pattern(c, id, dir))
 }
 
+#[tauri::command]
+async fn a_move_pattern(db: State<'_, Db>, id: i64, before_id: Option<i64>) -> Result<()> {
+    db.write(|c| actions::move_pattern(c, id, before_id))
+}
+
 /// New-problem dialog: LeetCode number/title/difficulty, and whether it's already in the sheet.
 #[tauri::command]
 async fn a_lookup_problem_link(db: State<'_, Db>, url: String) -> Result<Value> {
@@ -322,6 +327,7 @@ pub fn run() {
             a_rename_pattern,
             a_delete_pattern,
             a_shift_pattern,
+            a_move_pattern,
             a_lookup_problem_link,
             a_create_problem,
             a_update_problem,

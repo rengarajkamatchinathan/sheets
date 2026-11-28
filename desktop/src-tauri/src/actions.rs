@@ -204,6 +204,32 @@ pub fn shift_pattern(conn: &mut Connection, id: i64, dir: i64) -> Result<()> {
     Ok(())
 }
 
+/// Moves a pattern before `before_id` (None = to the end) within its topic, renumbering the topic's patterns.
+pub fn move_pattern(conn: &mut Connection, id: i64, before_id: Option<i64>) -> Result<()> {
+    let tx = conn.transaction()?;
+    let id = local::resolve(&tx, "patterns", id)?;
+    let before_id = before_id.map(|b| local::resolve(&tx, "patterns", b)).transpose()?;
+    if before_id == Some(id) {
+        return Ok(());
+    }
+    let mut list: Vec<i64> = {
+        let mut st = tx.prepare(
+            "select id from patterns where topic_id = (select topic_id from patterns where id = ?1) order by sort_order, id",
+        )?;
+        let ids = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        ids
+    };
+    let Some(i) = list.iter().position(|&x| x == id) else { return Ok(()) };
+    list.remove(i);
+    let at = before_id.and_then(|b| list.iter().position(|&x| x == b)).unwrap_or(list.len());
+    list.insert(at, id);
+    for (k, pid) in list.iter().enumerate() {
+        local::update(&tx, &PATTERNS, *pid, row(json!({ "sort_order": k })))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 // ── Problems ────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]

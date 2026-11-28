@@ -19,6 +19,7 @@ import {
   createPattern,
   deletePattern,
   deleteProblemById,
+  movePattern,
   moveProblem,
   renamePattern,
   setStarred,
@@ -75,7 +76,18 @@ function apply(items: BoardProblem[], op: Op): BoardProblem[] {
   }
 }
 
-const STATUS_FILTERS = ["All", "Todo", "Attempted", "Solved"] as const;
+type PatternMove = { id: number; beforeId: number | null };
+
+function applyPatternMove(list: PatternRef[], m: PatternMove): PatternRef[] {
+  const moving = list.find((p) => p.id === m.id);
+  if (!moving) return list;
+  const rest = list.filter((p) => p.id !== m.id);
+  const at = m.beforeId == null ? -1 : rest.findIndex((p) => p.id === m.beforeId);
+  rest.splice(at === -1 ? rest.length : at, 0, moving);
+  return rest;
+}
+
+const STATUS_FILTERS =["All", "Todo", "Attempted", "Solved"] as const;
 const DIFF_FILTERS = ["All", "Easy", "Medium", "Hard"] as const;
 const DIFF_COLOR = { Easy: "text-easy", Medium: "text-medium", Hard: "text-hard" } as const;
 
@@ -101,6 +113,10 @@ export default function TopicBoard({
   const [adding, setAdding] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [drop, setDrop] = useState<{ key: string; beforeId: number | null } | null>(null);
+  const [order, addPatternMove] = useOptimistic(patterns, applyPatternMove);
+  const [dragPat, setDragPat] = useState<number | null>(null);
+  // Pattern drop target: insert before this pattern id (null = after the last pattern).
+  const [patDrop, setPatDrop] = useState<{ beforeId: number | null } | null>(null);
 
   const run = (op: Op | null, action: () => Promise<unknown>) =>
     start(async () => {
@@ -109,7 +125,7 @@ export default function TopicBoard({
     });
 
   const groups: Group[] = [
-    ...patterns.map((p) => ({ key: String(p.id), id: p.id, name: p.name })),
+    ...order.map((p) => ({ key: String(p.id), id: p.id, name: p.name })),
     { key: "u", id: null, name: "Unsorted" },
   ];
 
@@ -136,9 +152,25 @@ export default function TopicBoard({
     run({ type: "move", id, patternId, beforeId }, () => moveProblem(id, patternId, beforeId));
   };
 
+  /** True when dropping `id` before `beforeId` would leave the order unchanged. */
+  const patternNoop = (id: number, beforeId: number | null) => {
+    const i = order.findIndex((p) => p.id === id);
+    return beforeId === id || (order[i + 1]?.id ?? null) === beforeId;
+  };
+
+  const doMovePattern = (id: number, beforeId: number | null) => {
+    if (patternNoop(id, beforeId)) return;
+    start(async () => {
+      addPatternMove({ id, beforeId });
+      await movePattern(id, beforeId);
+    });
+  };
+
   const endDrag = () => {
     setDragId(null);
     setDrop(null);
+    setDragPat(null);
+    setPatDrop(null);
   };
 
   const allOpen = groups.every((g) => open.has(g.key));
@@ -205,17 +237,36 @@ export default function TopicBoard({
           const isOpen = open.has(g.key) || (filtering && rows.length > 0);
           const done = all.length > 0 && solved === all.length;
           const dropHere = drop?.key === g.key;
+          const lastPattern = g.id != null && gi === order.length - 1;
+          const patLine =
+            dragPat != null && patDrop != null && !patternNoop(dragPat, patDrop.beforeId)
+              ? patDrop.beforeId === g.id && g.id != null
+                ? "top"
+                : patDrop.beforeId == null && lastPattern
+                  ? "bottom"
+                  : null
+              : null;
 
           return (
             <section
               key={g.key}
               aria-label={g.name}
               className={cn(
-                "rounded-xl bg-fg/[0.02] ring-1 ring-transparent transition-colors",
+                "relative rounded-xl bg-fg/[0.02] ring-1 ring-transparent transition-colors",
                 isOpen && "bg-fg/[0.03]",
                 dropHere && dragId != null && "ring-brand/40",
+                dragPat === g.id && g.id != null && "opacity-40",
               )}
               onDragOver={(e) => {
+                if (dragPat != null) {
+                  e.preventDefault();
+                  // Upper half → before this pattern; lower half → before the next one. Unsorted stays last.
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const before =
+                    g.id == null ? null : e.clientY < r.top + r.height / 2 ? g.id : (order[gi + 1]?.id ?? null);
+                  if (patDrop?.beforeId !== before || patDrop == null) setPatDrop({ beforeId: before });
+                  return;
+                }
                 if (dragId == null) return;
                 e.preventDefault();
                 // Over the pattern row or empty space (not a problem row): drop at the end of this pattern.
@@ -224,11 +275,31 @@ export default function TopicBoard({
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                if (dragId != null && drop) doMove(dragId, g.id, drop.key === g.key ? drop.beforeId : null);
+                if (dragPat != null && patDrop) doMovePattern(dragPat, patDrop.beforeId);
+                else if (dragId != null && drop) doMove(dragId, g.id, drop.key === g.key ? drop.beforeId : null);
                 endDrag();
               }}
             >
-              <div className="group/row flex min-h-14 items-center gap-3 rounded-xl pr-2 pl-3.5 hover:bg-fg/[0.025]">
+              {patLine && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute inset-x-3 z-10 h-0.5 rounded bg-brand",
+                    patLine === "top" ? "-top-[5px]" : "-bottom-[5px]",
+                  )}
+                />
+              )}
+              <div
+                draggable={g.id != null && renaming?.id !== g.id}
+                onDragStart={(e) => {
+                  if (g.id == null) return;
+                  setDragPat(g.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", `pattern:${g.id}`);
+                }}
+                onDragEnd={endDrag}
+                className="group/row flex min-h-14 items-center gap-3 rounded-xl pr-2 pl-3.5 hover:bg-fg/[0.025]"
+              >
                 <Ring value={solved} max={all.length} size={30} stroke={3}>
                   {done && <Check className="size-3.5 text-easy" strokeWidth={3} />}
                 </Ring>

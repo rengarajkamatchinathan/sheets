@@ -71,6 +71,10 @@ export async function shiftPattern(id: number, dir: -1 | 1) {
   await write("a_shift_pattern", { id, dir });
 }
 
+export async function movePattern(id: number, beforeId: number | null) {
+  await write("a_move_pattern", { id, beforeId });
+}
+
 // ── Problems ────────────────────────────────────────────────────────────
 
 export async function lookupProblemLink(url: string): Promise<LinkLookup> {
