@@ -53,6 +53,10 @@ export async function deleteTopic(formData: FormData) {
   navigate("/topics");
 }
 
+export async function moveTopic(id: number, beforeId: number | null) {
+  await write("a_move_topic", { id, beforeId });
+}
+
 // ── Patterns ────────────────────────────────────────────────────────────
 
 export async function createPattern(topicId: number, name: string) {

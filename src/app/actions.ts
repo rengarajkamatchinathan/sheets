@@ -86,6 +86,19 @@ export async function deleteTopic(formData: FormData) {
   redirect("/topics");
 }
 
+/** Moves a topic before `beforeId` (null = to the end), renumbering all topics. */
+export async function moveTopic(id: number, beforeId: number | null) {
+  if (!Number.isInteger(id) || beforeId === id) return;
+  const list = await db.select({ id: topics.id }).from(topics).orderBy(asc(topics.sortOrder), asc(topics.id));
+  if (!list.some((x) => x.id === id)) return;
+  const ids = list.map((x) => x.id).filter((x) => x !== id);
+  const at = beforeId == null ? -1 : ids.indexOf(beforeId);
+  ids.splice(at === -1 ? ids.length : at, 0, id);
+  const [first, ...rest] = ids.map((tid, k) => db.update(topics).set({ sortOrder: k }).where(eq(topics.id, tid)));
+  await db.batch([first, ...rest]);
+  changedAndRefresh(TAGS.stats, TAGS.views);
+}
+
 // ── Patterns ────────────────────────────────────────────────────────────
 
 export async function createPattern(topicId: number, name: string) {

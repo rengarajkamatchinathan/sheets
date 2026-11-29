@@ -200,6 +200,11 @@ async fn a_delete_topic(db: State<'_, Db>, id: i64) -> Result<()> {
 }
 
 #[tauri::command]
+async fn a_move_topic(db: State<'_, Db>, id: i64, before_id: Option<i64>) -> Result<()> {
+    db.write(|c| actions::move_topic(c, id, before_id))
+}
+
+#[tauri::command]
 async fn a_create_pattern(db: State<'_, Db>, topic_id: i64, name: String) -> Result<()> {
     db.write(|c| actions::create_pattern(c, topic_id, &name))
 }
@@ -323,6 +328,7 @@ pub fn run() {
             a_create_topic,
             a_update_topic,
             a_delete_topic,
+            a_move_topic,
             a_create_pattern,
             a_rename_pattern,
             a_delete_pattern,

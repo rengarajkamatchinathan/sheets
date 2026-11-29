@@ -244,6 +244,29 @@ fn shift_pattern_swaps_neighbours() {
 }
 
 #[test]
+fn move_topic_places_before_target_or_at_end() {
+    let mut c = db();
+    for n in ["A", "B", "C"] {
+        create_topic(&mut c, n, "").unwrap();
+    }
+    let names = |c: &Connection| -> Vec<String> {
+        c.prepare("select name from topics order by sort_order")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let (a, c_id) = (topic_id(&c, "a"), topic_id(&c, "c"));
+    move_topic(&mut c, c_id, Some(a)).unwrap();
+    assert_eq!(names(&c), ["C", "A", "B"]);
+    move_topic(&mut c, c_id, None).unwrap();
+    assert_eq!(names(&c), ["A", "B", "C"]);
+    move_topic(&mut c, a, Some(a)).unwrap(); // before itself: stays put
+    assert_eq!(names(&c), ["A", "B", "C"]);
+}
+
+#[test]
 fn move_pattern_places_before_target_or_at_end() {
     let mut c = db();
     create_topic(&mut c, "T", "").unwrap();

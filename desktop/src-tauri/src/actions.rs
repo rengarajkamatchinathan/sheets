@@ -140,6 +140,30 @@ pub fn delete_topic(conn: &mut Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Moves a topic before `before_id` (None = to the end), renumbering all topics.
+pub fn move_topic(conn: &mut Connection, id: i64, before_id: Option<i64>) -> Result<()> {
+    let tx = conn.transaction()?;
+    let id = local::resolve(&tx, "topics", id)?;
+    let before_id = before_id.map(|b| local::resolve(&tx, "topics", b)).transpose()?;
+    if before_id == Some(id) {
+        return Ok(());
+    }
+    let mut list: Vec<i64> = {
+        let mut st = tx.prepare("select id from topics order by sort_order, id")?;
+        let ids = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        ids
+    };
+    let Some(i) = list.iter().position(|&x| x == id) else { return Ok(()) };
+    list.remove(i);
+    let at = before_id.and_then(|b| list.iter().position(|&x| x == b)).unwrap_or(list.len());
+    list.insert(at, id);
+    for (k, tid) in list.iter().enumerate() {
+        local::update(&tx, &TOPICS, *tid, row(json!({ "sort_order": k })))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 // ── Patterns ────────────────────────────────────────────────────────────────────
 
 pub fn create_pattern(conn: &mut Connection, topic_id: i64, name: &str) -> Result<()> {

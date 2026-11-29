@@ -5,7 +5,8 @@ import IntentLink from "@/components/IntentLink";
 import { Check, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { createTopic } from "@/app/actions";
 import FilterMenu from "@/components/FilterMenu";
-import { Ring, btnPrimary, inputCls } from "@/components/kit";
+import { btnPrimary, inputCls } from "@/components/kit";
+import TopicCards from "@/components/TopicCards";
 import type { TopicStat } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useCommand } from "../data";
@@ -168,96 +169,10 @@ export default function TopicsPage() {
 
       {topics.length === 0 ? (
         <p className="text-sm text-mute">No topics match.</p>
-      ) : view === "list" ? (
-        <TopicList topics={topics} />
       ) : (
-        <TopicGrid topics={topics} />
+        <TopicCards topics={topics} view={view} reorderable={!q && filter === "all"} />
       )}
     </div>
   );
 }
 
-function Thin({ solved, total }: { solved: number; total: number }) {
-  const done = total > 0 && solved === total;
-  return (
-    <span className="block h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
-      <span
-        className="block h-full rounded-full"
-        style={{ width: `${total ? (solved / total) * 100 : 0}%`, background: done ? "var(--color-easy)" : "var(--color-brand)" }}
-      />
-    </span>
-  );
-}
-
-function toGo(t: TopicRow) {
-  if (t.total === 0) return "Empty";
-  if (t.solved === t.total) return "Complete";
-  return `${t.total - t.solved} to go`;
-}
-
-function TopicList({ topics }: { topics: TopicRow[] }) {
-  return (
-    <ul className="flex flex-col gap-1.5">
-      {topics.map((t) => {
-        const done = t.total > 0 && t.solved === t.total;
-        return (
-          <li key={t.id}>
-            <Link
-              href={`/topics/${t.slug}`}
-              className="group flex min-h-14 items-center gap-3.5 rounded-xl bg-fg/[0.02] px-3.5 transition-colors hover:bg-fg/[0.045]"
-            >
-              <Ring value={t.solved} max={t.total} size={30} stroke={3}>
-                {done && <Check className="size-3.5 text-easy" strokeWidth={3} />}
-              </Ring>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[15px] font-medium text-ink">{t.name}</span>
-                <span className="text-xs text-mute">
-                  {toGo(t)} · {t.patterns} patterns
-                </span>
-              </span>
-              <span className="hidden w-28 sm:block">
-                <Thin solved={t.solved} total={t.total} />
-              </span>
-              <span className="w-12 text-right font-mono text-xs text-mute">
-                {t.solved}/{t.total}
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function TopicGrid({ topics }: { topics: TopicRow[] }) {
-  return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-      {topics.map((t) => {
-        const done = t.total > 0 && t.solved === t.total;
-        return (
-          <li key={t.id}>
-            <Link href={`/topics/${t.slug}`} className="flex h-full flex-col gap-4 rounded-xl bg-fg/[0.02] p-4 transition-colors hover:bg-fg/[0.045]">
-              <span className="flex items-start justify-between gap-3">
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-[15px] font-medium text-ink">{t.name}</span>
-                  <span className="mt-0.5 text-xs text-mute">{toGo(t)}</span>
-                </span>
-                <Ring value={t.solved} max={t.total} size={30} stroke={3}>
-                  {done && <Check className="size-3.5 text-easy" strokeWidth={3} />}
-                </Ring>
-              </span>
-              <span className="mt-auto flex items-center gap-3">
-                <span className="flex-1">
-                  <Thin solved={t.solved} total={t.total} />
-                </span>
-                <span className="font-mono text-xs text-mute">
-                  {t.solved}/{t.total}
-                </span>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
