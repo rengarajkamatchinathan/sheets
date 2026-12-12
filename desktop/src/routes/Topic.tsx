@@ -5,9 +5,11 @@ import IntentLink from "@/components/IntentLink";
 import { ArrowRight, MoreHorizontal, Sparkles } from "lucide-react";
 import { deleteTopic, updateTopic } from "@/app/actions";
 import { NewProblemDialog } from "@/components/NewProblem";
+import { MarkStatusButton, RevisionDot } from "@/components/Revision";
 import TopicBoard from "@/components/TopicBoard";
 import { Ring, btnPrimary, inputCls } from "@/components/kit";
 import type { BoardProblem, TopicChoice } from "@/lib/queries";
+import type { RevisionData } from "@/lib/revision";
 import { useCommand } from "../data";
 import { Loading, NotFound } from "./common";
 
@@ -25,7 +27,9 @@ export default function TopicPage() {
   const { slug = "" } = useParams();
   const boardQ = useCommand<TopicPageData>("q_topic_page", { slug });
   const choicesQ = useCommand<TopicChoice[]>("q_topic_choices");
-  if (!boardQ.data || !choicesQ.data) return <Loading error={boardQ.error ?? choicesQ.error} />;
+  const revisionQ = useCommand<RevisionData>("q_revisions");
+  if (!boardQ.data || !choicesQ.data || !revisionQ.data) return <Loading error={boardQ.error ?? choicesQ.error ?? revisionQ.error} />;
+  const revision = revisionQ.data;
   const board = boardQ.data;
   const choices = choicesQ.data;
   const topic = board.topic;
@@ -56,7 +60,9 @@ export default function TopicPage() {
         </nav>
         <header className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">{topic.name}</h1>
+          <RevisionDot data={revision} topicId={topic.id} />
           <div className="ml-auto flex items-center gap-1">
+            <MarkStatusButton data={revision} topicId={topic.id} name={topic.name} />
             <NewProblemDialog topics={choices} fixedTopicId={topic.id} />
             <details className="relative" key={topic.id}>
               <summary className={quietBtn} aria-label="Topic options">
@@ -131,7 +137,7 @@ export default function TopicPage() {
         )}
       </section>
 
-      <TopicBoard topicId={topic.id} patterns={board.patterns} problems={board.problems} />
+      <TopicBoard topicId={topic.id} patterns={board.patterns} problems={board.problems} revision={revision} />
     </div>
   );
 }

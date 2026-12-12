@@ -4,8 +4,9 @@ import { Check, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { createTopic } from "@/app/actions";
 import FilterMenu from "@/components/FilterMenu";
 import { btnPrimary, inputCls } from "@/components/kit";
+import { RevisionControl } from "@/components/Revision";
 import TopicCards from "@/components/TopicCards";
-import { loadTopics, searchProblems } from "@/lib/queries";
+import { loadRevisions, loadTopics, searchProblems } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const FILTERS = [
@@ -25,7 +26,7 @@ export default async function TopicsPage({ searchParams }: PageProps<"/topics">)
   const filter = typeof sp.f === "string" ? sp.f : "all";
   const view = sp.view === "grid" ? "grid" : "list";
 
-  const [all, matches] = await Promise.all([loadTopics(), q ? searchProblems(q) : Promise.resolve([])]);
+  const [all, matches, revision] = await Promise.all([loadTopics(), q ? searchProblems(q) : Promise.resolve([]), loadRevisions()]);
   const totalSolved = all.reduce((a, t) => a + t.solved, 0);
   const total = all.reduce((a, t) => a + t.total, 0);
 
@@ -54,6 +55,7 @@ export default async function TopicsPage({ searchParams }: PageProps<"/topics">)
           {totalSolved}/{total}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          <RevisionControl data={revision} topics={all.map((t) => ({ id: t.id, name: t.name }))} />
           <form action="/topics" className="relative">
             {filter !== "all" && <input type="hidden" name="f" value={filter} />}
             {view !== "list" && <input type="hidden" name="view" value={view} />}
@@ -162,7 +164,7 @@ export default async function TopicsPage({ searchParams }: PageProps<"/topics">)
       {topics.length === 0 ? (
         <p className="text-sm text-mute">No topics match.</p>
       ) : (
-        <TopicCards topics={topics} view={view} reorderable={!q && filter === "all"} />
+        <TopicCards topics={topics} view={view} reorderable={!q && filter === "all"} revision={revision} />
       )}
     </div>
   );

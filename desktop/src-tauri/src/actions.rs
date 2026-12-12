@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{msg, Result};
 use crate::local::{self, now, Row};
-use crate::schema::{PATTERNS, PROBLEMS, SNIPPETS, TOPICS};
+use crate::schema::{PATTERNS, PROBLEMS, REVISIONS, REVISION_ENTRIES, REVISION_MARKS, SNIPPETS, TOPICS};
 
 const DIFFS: [&str; 3] = ["Easy", "Medium", "Hard"];
 const STATUSES: [&str; 3] = ["Todo", "Attempted", "Solved"];
@@ -572,6 +572,121 @@ pub fn delete_problem(conn: &mut Connection, id: i64) -> Result<()> {
     let tx = conn.transaction()?;
     let id = local::resolve(&tx, "problems", id)?;
     local::delete(&tx, &PROBLEMS, id)?;
+    tx.commit()?;
+    Ok(())
+}
+
+// ── Revisions ───────────────────────────────────────────────────────────────────
+// A separate layer: only the revision tables are touched. Uniqueness (one running session,
+// one entry per scope per session, one done mark per scope) is kept here, as on the web.
+
+fn clip(s: &str) -> String {
+    s.trim().chars().take(2000).collect()
+}
+
+/// Starts the global session; no-op if one is already running.
+pub fn start_revision(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    let open: bool = tx.query_row("select exists(select 1 from revisions where ended_at is null)", [], |r| r.get(0))?;
+    if !open {
+        let t = now();
+        local::insert(&tx, &REVISIONS, row(json!({ "started_at": t, "note": "", "created_at": t, "updated_at": t })))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn stop_revision(conn: &mut Connection, id: i64, note: &str) -> Result<()> {
+    let tx = conn.transaction()?;
+    let id = local::resolve(&tx, "revisions", id)?;
+    let running: bool = tx.query_row("select exists(select 1 from revisions where id = ?1 and ended_at is null)", [id], |r| r.get(0))?;
+    if running {
+        let t = now();
+        local::update(&tx, &REVISIONS, id, row(json!({ "ended_at": t, "note": clip(note), "updated_at": t })))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Discard a running session or delete a past one (its entries cascade).
+pub fn delete_revision(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let id = local::resolve(&tx, "revisions", id)?;
+    local::delete(&tx, &REVISIONS, id)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Ids of the rows in `table` for one topic/pattern scope (pattern None = the whole topic).
+fn scope_ids(tx: &Transaction, table: &str, extra: &str, topic_id: i64, pattern_id: Option<i64>, revision_id: Option<i64>) -> Result<Vec<i64>> {
+    let sql = format!("select id from {table} where topic_id = ?1 and pattern_id is ?2 {extra} order by id");
+    let mut st = tx.prepare(&sql)?;
+    let ids = match revision_id {
+        Some(r) => st.query_map(params![topic_id, pattern_id, r], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?,
+        None => st.query_map(params![topic_id, pattern_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?,
+    };
+    Ok(ids)
+}
+
+/// Sets a topic's (or pattern's) status + note in a session; any other status clears it.
+pub fn save_revision_entry(
+    conn: &mut Connection,
+    revision_id: i64,
+    topic_id: i64,
+    pattern_id: Option<i64>,
+    status: Option<&str>,
+    note: &str,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    let revision_id = local::resolve(&tx, "revisions", revision_id)?;
+    let topic_id = local::resolve(&tx, "topics", topic_id)?;
+    let pattern_id = pattern_id.map(|p| local::resolve(&tx, "patterns", p)).transpose()?;
+    let ids = scope_ids(&tx, "revision_entries", "and revision_id = ?3", topic_id, pattern_id, Some(revision_id))?;
+    match status.filter(|s| matches!(*s, "revised" | "weak")) {
+        None => {
+            for id in ids {
+                local::delete(&tx, &REVISION_ENTRIES, id)?;
+            }
+        }
+        Some(status) => {
+            let t = now();
+            match ids.first() {
+                Some(&id) => {
+                    local::update(&tx, &REVISION_ENTRIES, id, row(json!({ "status": status, "note": clip(note), "updated_at": t })))?;
+                }
+                None => {
+                    local::insert(
+                        &tx,
+                        &REVISION_ENTRIES,
+                        row(json!({
+                            "revision_id": revision_id, "topic_id": topic_id, "pattern_id": pattern_id,
+                            "status": status, "note": clip(note), "created_at": t, "updated_at": t,
+                        })),
+                    )?;
+                }
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Marks a topic (or pattern) as done with revising, or clears that.
+pub fn set_revision_done(conn: &mut Connection, topic_id: i64, pattern_id: Option<i64>, done: bool) -> Result<()> {
+    let tx = conn.transaction()?;
+    let topic_id = local::resolve(&tx, "topics", topic_id)?;
+    let pattern_id = pattern_id.map(|p| local::resolve(&tx, "patterns", p)).transpose()?;
+    let ids = scope_ids(&tx, "revision_marks", "", topic_id, pattern_id, None)?;
+    if done {
+        if ids.is_empty() {
+            let t = now();
+            local::insert(&tx, &REVISION_MARKS, row(json!({ "topic_id": topic_id, "pattern_id": pattern_id, "done_at": t, "created_at": t })))?;
+        }
+    } else {
+        for id in ids {
+            local::delete(&tx, &REVISION_MARKS, id)?;
+        }
+    }
     tx.commit()?;
     Ok(())
 }

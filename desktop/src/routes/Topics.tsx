@@ -6,8 +6,10 @@ import { Check, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { createTopic } from "@/app/actions";
 import FilterMenu from "@/components/FilterMenu";
 import { btnPrimary, inputCls } from "@/components/kit";
+import { RevisionControl } from "@/components/Revision";
 import TopicCards from "@/components/TopicCards";
 import type { TopicStat } from "@/lib/queries";
+import type { RevisionData } from "@/lib/revision";
 import { cn } from "@/lib/utils";
 import { useCommand } from "../data";
 import { Loading } from "./common";
@@ -33,7 +35,9 @@ export default function TopicsPage() {
 
   const allQ = useCommand<TopicRow[]>("q_topics");
   const matchesQ = useCommand<Match[]>("q_search", { q });
-  if (!allQ.data) return <Loading error={allQ.error} />;
+  const revisionQ = useCommand<RevisionData>("q_revisions");
+  if (!allQ.data || !revisionQ.data) return <Loading error={allQ.error ?? revisionQ.error} />;
+  const revision = revisionQ.data;
   const all = allQ.data;
   const matches = q ? (matchesQ.data ?? []) : [];
 
@@ -65,6 +69,7 @@ export default function TopicsPage() {
           {totalSolved}/{total}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          <RevisionControl data={revision} topics={all.map((t) => ({ id: t.id, name: t.name }))} />
           <form
             className="relative"
             onSubmit={(e) => {
@@ -170,7 +175,7 @@ export default function TopicsPage() {
       {topics.length === 0 ? (
         <p className="text-sm text-mute">No topics match.</p>
       ) : (
-        <TopicCards topics={topics} view={view} reorderable={!q && filter === "all"} />
+        <TopicCards topics={topics} view={view} reorderable={!q && filter === "all"} revision={revision} />
       )}
     </div>
   );

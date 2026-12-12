@@ -12,7 +12,7 @@
 //!   Rows created offline are inserted and their server ids recorded (`id_map`); later ops
 //!   and foreign keys are translated on the way. An op the server rejects for integrity
 //!   reasons (e.g. its row or parent was deleted on the web) is dropped.
-//! - **Pull** downloads all four tables in one consistent snapshot, replaces the local copy,
+//! - **Pull** downloads every table in one consistent snapshot, replaces the local copy,
 //!   and re-applies any local changes made while the round was running.
 
 use std::collections::{HashMap, HashSet};

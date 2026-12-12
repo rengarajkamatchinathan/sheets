@@ -352,3 +352,67 @@ fn has_notes_rule() {
     assert!(!has_real_notes("<h2>Intuition</h2><h2>Approach</h2><h2>Edge cases</h2><h2>Mistakes</h2>"));
     assert!(has_real_notes("<p>use a heap</p>"));
 }
+
+// ── Revisions ───────────────────────────────────────────────────────────────────
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn one_running_revision_then_stop() {
+    let mut c = db();
+    start_revision(&mut c).unwrap();
+    start_revision(&mut c).unwrap(); // already running: no second session
+    assert_eq!(count(&c, "select count(*) from revisions"), 1);
+    let id: i64 = c.query_row("select id from revisions", [], |r| r.get(0)).unwrap();
+
+    stop_revision(&mut c, id, "  morning pass  ").unwrap();
+    let (ended, note): (Option<String>, String) =
+        c.query_row("select ended_at, note from revisions where id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert!(ended.is_some());
+    assert_eq!(note, "morning pass");
+
+    start_revision(&mut c).unwrap(); // stopped, so a new one can start
+    assert_eq!(count(&c, "select count(*) from revisions"), 2);
+}
+
+#[test]
+fn revision_entry_upserts_per_scope_and_clears() {
+    let mut c = db();
+    create_topic(&mut c, "Sliding Window", "").unwrap();
+    let t = topic_id(&c, "sliding-window");
+    create_pattern(&mut c, t, "Fixed").unwrap();
+    let p: i64 = c.query_row("select id from patterns", [], |r| r.get(0)).unwrap();
+    start_revision(&mut c).unwrap();
+    let r: i64 = c.query_row("select id from revisions", [], |r| r.get(0)).unwrap();
+
+    save_revision_entry(&mut c, r, t, None, Some("weak"), "redo 424").unwrap();
+    save_revision_entry(&mut c, r, t, None, Some("revised"), "ok now").unwrap(); // same scope: updated
+    save_revision_entry(&mut c, r, t, Some(p), Some("revised"), "").unwrap(); // pattern scope: its own row
+    assert_eq!(count(&c, "select count(*) from revision_entries"), 2);
+    let (st, note): (String, String) = c
+        .query_row("select status, note from revision_entries where pattern_id is null", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!((st.as_str(), note.as_str()), ("revised", "ok now"));
+
+    save_revision_entry(&mut c, r, t, None, None, "").unwrap(); // cleared
+    assert_eq!(count(&c, "select count(*) from revision_entries"), 1);
+
+    delete_revision(&mut c, r).unwrap(); // entries go with it
+    assert_eq!(count(&c, "select count(*) from revision_entries"), 0);
+}
+
+#[test]
+fn revision_done_mark_toggles_once_per_scope() {
+    let mut c = db();
+    create_topic(&mut c, "Trees", "").unwrap();
+    let t = topic_id(&c, "trees");
+    set_revision_done(&mut c, t, None, true).unwrap();
+    set_revision_done(&mut c, t, None, true).unwrap();
+    assert_eq!(count(&c, "select count(*) from revision_marks"), 1);
+    set_revision_done(&mut c, t, None, false).unwrap();
+    assert_eq!(count(&c, "select count(*) from revision_marks"), 0);
+    // Every change is queued for sync.
+    assert!(outbox(&c).iter().any(|(tbl, _, kind, _)| tbl == "revision_marks" && kind == "insert"));
+}

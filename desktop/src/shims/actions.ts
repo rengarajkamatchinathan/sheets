@@ -140,3 +140,25 @@ export async function deleteProblem(formData: FormData) {
 export async function deleteProblemById(id: number) {
   await write("a_delete_problem", { id });
 }
+
+// ── Revisions ───────────────────────────────────────────────────────────
+
+export async function startRevision() {
+  await write("a_start_revision");
+}
+
+export async function stopRevision(id: number, note: string) {
+  await write("a_stop_revision", { id, note });
+}
+
+export async function deleteRevision(id: number) {
+  await write("a_delete_revision", { id });
+}
+
+export async function saveRevisionEntry(revisionId: number, topicId: number, patternId: number | null, status: string | null, note: string) {
+  await write("a_save_revision_entry", { revisionId, topicId, patternId, status, note });
+}
+
+export async function setRevisionDone(topicId: number, patternId: number | null, done: boolean) {
+  await write("a_set_revision_done", { topicId, patternId, done });
+}

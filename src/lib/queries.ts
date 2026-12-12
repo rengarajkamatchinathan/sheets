@@ -2,8 +2,9 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { patterns, problems, snippets, topics } from "@/db/schema";
+import { patterns, problems, revisionEntries, revisionMarks, revisions, snippets, topics } from "@/db/schema";
 import { TZ } from "./dates";
+import { isRevisionStatus, type RevisionData } from "./revision";
 import { cleanDescription, cleanRichText } from "./sanitize";
 import { CACHE_FOREVER, TAGS } from "./tags";
 
@@ -201,6 +202,36 @@ export async function loadTopicPage(slug: string) {
   const topic = topicRows[0] ?? null;
   if (topic) cacheTag(TAGS.topic(topic.id));
   return { topic, patterns: pats, problems: rows as BoardProblem[] };
+}
+
+/**
+ * Every revision session, entry and done mark (small) — screens derive dots and statuses
+ * from this one snapshot. Tagged `stats`: desktop syncs expire it too.
+ */
+export async function loadRevisions(): Promise<RevisionData> {
+  "use cache";
+  cacheLife(CACHE_FOREVER);
+  cacheTag(TAGS.stats);
+
+  const [sessions, entries, marks] = await db.batch([
+    db.select().from(revisions).orderBy(desc(revisions.startedAt), desc(revisions.id)),
+    db.select().from(revisionEntries),
+    db.select().from(revisionMarks),
+  ]);
+  const iso = (d: Date) => d.toISOString();
+  return {
+    sessions: sessions.map((s) => ({ id: s.id, startedAt: iso(s.startedAt), endedAt: s.endedAt ? iso(s.endedAt) : null, note: s.note })),
+    entries: entries.map((e) => ({
+      id: e.id,
+      revisionId: e.revisionId,
+      topicId: e.topicId,
+      patternId: e.patternId,
+      status: isRevisionStatus(e.status) ? e.status : "revised",
+      note: e.note,
+      updatedAt: iso(e.updatedAt),
+    })),
+    marks: marks.map((m) => ({ id: m.id, topicId: m.topicId, patternId: m.patternId, doneAt: iso(m.doneAt) })),
+  };
 }
 
 /** Problem page: problem + topic + pattern name + topic's patterns + snippets in one round trip. */

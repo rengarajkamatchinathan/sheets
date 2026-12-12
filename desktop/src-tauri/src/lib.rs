@@ -70,7 +70,8 @@ async fn set_db_url(db: State<'_, Db>, url: String) -> Result<()> {
         let prev: Option<String> = conn.query_row("select value from meta where key = 'db_fingerprint'", [], |r| r.get(0)).optional()?;
         if prev.as_deref() != Some(fp.as_str()) {
             conn.execute_batch(
-                "delete from snippets; delete from problems; delete from patterns; delete from topics;
+                "delete from revision_marks; delete from revision_entries; delete from revisions;
+                 delete from snippets; delete from problems; delete from patterns; delete from topics;
                  delete from outbox; delete from id_map; delete from conflicts; delete from meta;",
             )?;
             conn.execute("insert into meta (key, value) values ('db_fingerprint', ?1)", [fp])?;
@@ -180,6 +181,11 @@ async fn q_problem_page(db: State<'_, Db>, id: i64) -> Result<Value> {
 #[tauri::command]
 async fn q_search(db: State<'_, Db>, q: String) -> Result<Vec<Value>> {
     queries::search(&*db.lock()?, &q)
+}
+
+#[tauri::command]
+async fn q_revisions(db: State<'_, Db>) -> Result<Value> {
+    queries::revisions(&*db.lock()?)
 }
 
 // ── Writes ───────────────────────────────────────────────────────────────────────
@@ -293,6 +299,38 @@ async fn a_delete_problem(db: State<'_, Db>, id: i64) -> Result<()> {
     db.write(|c| actions::delete_problem(c, id))
 }
 
+#[tauri::command]
+async fn a_start_revision(db: State<'_, Db>) -> Result<()> {
+    db.write(actions::start_revision)
+}
+
+#[tauri::command]
+async fn a_stop_revision(db: State<'_, Db>, id: i64, note: String) -> Result<()> {
+    db.write(|c| actions::stop_revision(c, id, &note))
+}
+
+#[tauri::command]
+async fn a_delete_revision(db: State<'_, Db>, id: i64) -> Result<()> {
+    db.write(|c| actions::delete_revision(c, id))
+}
+
+#[tauri::command]
+async fn a_save_revision_entry(
+    db: State<'_, Db>,
+    revision_id: i64,
+    topic_id: i64,
+    pattern_id: Option<i64>,
+    status: Option<String>,
+    note: String,
+) -> Result<()> {
+    db.write(|c| actions::save_revision_entry(c, revision_id, topic_id, pattern_id, status.as_deref(), &note))
+}
+
+#[tauri::command]
+async fn a_set_revision_done(db: State<'_, Db>, topic_id: i64, pattern_id: Option<i64>, done: bool) -> Result<()> {
+    db.write(|c| actions::set_revision_done(c, topic_id, pattern_id, done))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -325,6 +363,7 @@ pub fn run() {
             q_topic_page,
             q_problem_page,
             q_search,
+            q_revisions,
             a_create_topic,
             a_update_topic,
             a_delete_topic,
@@ -345,6 +384,11 @@ pub fn run() {
             a_mark_viewed,
             a_move_problem,
             a_delete_problem,
+            a_start_revision,
+            a_stop_revision,
+            a_delete_revision,
+            a_save_revision_entry,
+            a_set_revision_done,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

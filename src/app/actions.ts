@@ -1,11 +1,11 @@
 "use server";
 
-import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { refresh, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { patterns, problems, snippets, topics, type Difficulty, type Status } from "@/db/schema";
+import { patterns, problems, revisionEntries, revisionMarks, revisions, snippets, topics, type Difficulty, type Status } from "@/db/schema";
 import { fetchLeetCodeDescription, fetchLeetCodeMeta, leetcodeSlug, type FetchResult } from "@/lib/leetcode";
 import { cleanDescription, cleanRichText } from "@/lib/sanitize";
 import { slugify } from "@/lib/slug";
@@ -467,3 +467,74 @@ export async function deleteProblemById(id: number) {
   if (p) changedAndRefresh(TAGS.problem(id), TAGS.topic(p.topicId), TAGS.stats, TAGS.views);
 }
 
+
+// ── Revisions ───────────────────────────────────────────────────────────
+// A separate layer: these only touch the revision tables. Revision data is cached under
+// `stats` (see loadRevisions), so every action here expires that.
+
+const patternScope = (col: typeof revisionEntries.patternId | typeof revisionMarks.patternId, patternId: number | null) =>
+  patternId == null ? isNull(col) : eq(col, patternId);
+
+/** Starts the global revision session (no-op if one is already running). */
+export async function startRevision() {
+  const open = await db.select({ id: revisions.id }).from(revisions).where(isNull(revisions.endedAt)).limit(1);
+  if (!open.length) await db.insert(revisions).values({});
+  changedAndRefresh(TAGS.stats);
+}
+
+export async function stopRevision(id: number, note: string) {
+  if (!Number.isInteger(id)) return;
+  await db
+    .update(revisions)
+    .set({ endedAt: sql`now()`, note: note.trim().slice(0, 2000), updatedAt: sql`now()` })
+    .where(and(eq(revisions.id, id), isNull(revisions.endedAt)));
+  changedAndRefresh(TAGS.stats);
+}
+
+/** Discard (while running) or delete a past session; its entries go with it. */
+export async function deleteRevision(id: number) {
+  if (!Number.isInteger(id)) return;
+  await db.delete(revisions).where(eq(revisions.id, id));
+  changedAndRefresh(TAGS.stats);
+}
+
+/** Sets this topic's (or pattern's) status + note in a session; status null clears it. */
+export async function saveRevisionEntry(
+  revisionId: number,
+  topicId: number,
+  patternId: number | null,
+  status: string | null,
+  note: string,
+) {
+  if (!Number.isInteger(revisionId) || !Number.isInteger(topicId)) return;
+  const scope = and(
+    eq(revisionEntries.revisionId, revisionId),
+    eq(revisionEntries.topicId, topicId),
+    patternScope(revisionEntries.patternId, patternId),
+  );
+  const clean = note.trim().slice(0, 2000);
+  if (status !== "revised" && status !== "weak") {
+    await db.delete(revisionEntries).where(scope);
+  } else {
+    const existing = await db.select({ id: revisionEntries.id }).from(revisionEntries).where(scope).limit(1);
+    if (existing.length) {
+      await db.update(revisionEntries).set({ status, note: clean, updatedAt: sql`now()` }).where(eq(revisionEntries.id, existing[0].id));
+    } else {
+      await db.insert(revisionEntries).values({ revisionId, topicId, patternId, status, note: clean });
+    }
+  }
+  changedAndRefresh(TAGS.stats, TAGS.topic(topicId));
+}
+
+/** Marks a topic (or pattern) as done with revising, or clears that. */
+export async function setRevisionDone(topicId: number, patternId: number | null, done: boolean) {
+  if (!Number.isInteger(topicId)) return;
+  const scope = and(eq(revisionMarks.topicId, topicId), patternScope(revisionMarks.patternId, patternId));
+  if (!done) {
+    await db.delete(revisionMarks).where(scope);
+  } else {
+    const existing = await db.select({ id: revisionMarks.id }).from(revisionMarks).where(scope).limit(1);
+    if (!existing.length) await db.insert(revisionMarks).values({ topicId, patternId });
+  }
+  changedAndRefresh(TAGS.stats, TAGS.topic(topicId));
+}

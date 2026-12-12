@@ -90,6 +90,57 @@ export const snippets = pgTable(
   (t) => [index("snippets_problem_idx").on(t.problemId)],
 );
 
+/*
+ * Revision tracking — a separate layer on top of the sheet; nothing above reads these tables.
+ * One global session at a time (ended_at null = running); inside a session each topic (or
+ * pattern) can get a status + note; "done" marks say a topic/pattern needs no more revision.
+ * Uniqueness (one open session, one entry per scope per session) is kept by the app, not by
+ * constraints, so offline desktop edits never fail to sync.
+ */
+export const revisions = pgTable("revisions", {
+  id: serial("id").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  note: text("note").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const revisionEntries = pgTable(
+  "revision_entries",
+  {
+    id: serial("id").primaryKey(),
+    revisionId: integer("revision_id")
+      .notNull()
+      .references(() => revisions.id, { onDelete: "cascade" }),
+    topicId: integer("topic_id")
+      .notNull()
+      .references(() => topics.id, { onDelete: "cascade" }),
+    // null = the whole topic
+    patternId: integer("pattern_id").references(() => patterns.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("revised"), // "revised" | "weak"
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("revision_entries_revision_idx").on(t.revisionId), index("revision_entries_topic_idx").on(t.topicId)],
+);
+
+export const revisionMarks = pgTable(
+  "revision_marks",
+  {
+    id: serial("id").primaryKey(),
+    topicId: integer("topic_id")
+      .notNull()
+      .references(() => topics.id, { onDelete: "cascade" }),
+    // null = the whole topic
+    patternId: integer("pattern_id").references(() => patterns.id, { onDelete: "cascade" }),
+    doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("revision_marks_topic_idx").on(t.topicId)],
+);
+
 export type Topic = typeof topics.$inferSelect;
 export type Snippet = typeof snippets.$inferSelect;
 export type Pattern = typeof patterns.$inferSelect;

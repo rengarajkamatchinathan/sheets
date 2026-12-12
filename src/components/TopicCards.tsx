@@ -7,7 +7,9 @@ import { useOptimistic, useState, useTransition } from "react";
 import { Check } from "lucide-react";
 import { moveTopic } from "@/app/actions";
 import { Ring } from "./kit";
+import { RevisionDot, RevisionPill } from "./Revision";
 import type { TopicStat } from "@/lib/queries";
+import type { RevisionData } from "@/lib/revision";
 import { cn } from "@/lib/utils";
 
 type Move = { id: number; beforeId: number | null };
@@ -25,10 +27,13 @@ export default function TopicCards({
   topics,
   view,
   reorderable,
+  revision,
 }: {
   topics: TopicStat[];
   view: "list" | "grid";
   reorderable: boolean;
+  /** Revision snapshot for the freshness dots; omitted = no dots. */
+  revision?: RevisionData;
 }) {
   const [order, addMove] = useOptimistic(topics, applyMove);
   const [, start] = useTransition();
@@ -88,7 +93,7 @@ export default function TopicCards({
           >
             {lineBefore && <DropLine side={grid ? "left" : "top"} />}
             {lineAfter && <DropLine side={grid ? "right" : "bottom"} />}
-            {grid ? <GridCard t={t} /> : <ListRow t={t} />}
+            {grid ? <GridCard t={t} revision={revision} /> : <ListRow t={t} revision={revision} />}
           </li>
         );
       })}
@@ -129,7 +134,7 @@ function toGo(t: TopicStat) {
   return `${t.total - t.solved} to go`;
 }
 
-function ListRow({ t }: { t: TopicStat }) {
+function ListRow({ t, revision }: { t: TopicStat; revision?: RevisionData }) {
   const done = t.total > 0 && t.solved === t.total;
   return (
     <Link
@@ -142,7 +147,11 @@ function ListRow({ t }: { t: TopicStat }) {
         {done && <Check className="size-3.5 text-easy" strokeWidth={3} />}
       </Ring>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[15px] font-medium text-ink">{t.name}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[15px] font-medium text-ink">{t.name}</span>
+          <RevisionDot data={revision} topicId={t.id} />
+          <RevisionPill data={revision} topicId={t.id} />
+        </span>
         <span className="text-xs text-mute">
           {toGo(t)} · {t.patterns} patterns
         </span>
@@ -157,7 +166,7 @@ function ListRow({ t }: { t: TopicStat }) {
   );
 }
 
-function GridCard({ t }: { t: TopicStat }) {
+function GridCard({ t, revision }: { t: TopicStat; revision?: RevisionData }) {
   const done = t.total > 0 && t.solved === t.total;
   return (
     <Link
@@ -168,7 +177,11 @@ function GridCard({ t }: { t: TopicStat }) {
     >
       <span className="flex items-start justify-between gap-3">
         <span className="flex min-w-0 flex-col">
-          <span className="text-[15px] font-medium text-ink">{t.name}</span>
+          <span className="flex items-center gap-2">
+            <span className="text-[15px] font-medium text-ink">{t.name}</span>
+            <RevisionDot data={revision} topicId={t.id} />
+            <RevisionPill data={revision} topicId={t.id} />
+          </span>
           <span className="mt-0.5 text-xs text-mute">{toGo(t)}</span>
         </span>
         <Ring value={t.solved} max={t.total} size={30} stroke={3}>

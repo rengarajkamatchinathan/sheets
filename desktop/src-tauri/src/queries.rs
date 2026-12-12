@@ -221,6 +221,25 @@ pub fn problem_page(conn: &Connection, id: i64) -> Result<Value> {
     }))
 }
 
+/// Every revision session (newest first), entry and done mark — the web's `loadRevisions`.
+pub fn revisions(conn: &Connection) -> Result<Value> {
+    let sessions = all(
+        conn,
+        "select id, started_at, ended_at, note from revisions order by started_at desc, id desc",
+        [],
+        &["id", "startedAt", "endedAt", "note"],
+    )?;
+    let entries = all(
+        conn,
+        "select id, revision_id, topic_id, pattern_id, case when status = 'weak' then 'weak' else 'revised' end, note, updated_at
+         from revision_entries",
+        [],
+        &["id", "revisionId", "topicId", "patternId", "status", "note", "updatedAt"],
+    )?;
+    let marks = all(conn, "select id, topic_id, pattern_id, done_at from revision_marks", [], &["id", "topicId", "patternId", "doneAt"])?;
+    Ok(json!({ "sessions": sessions, "entries": entries, "marks": marks }))
+}
+
 /// Topics page search: title or tag contains `q` (case-insensitive).
 pub fn search(conn: &Connection, q: &str) -> Result<Vec<Value>> {
     let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));

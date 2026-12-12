@@ -1,4 +1,4 @@
-//! The four tables, described once. Drives the local SQLite schema, the outbox,
+//! The tables, described once. Drives the local SQLite schema, the outbox,
 //! and (in sync) the Postgres statements — so a column added on the web only needs adding here.
 //!
 //! Must match `src/db/schema.ts` in the web app (which owns the real schema via drizzle-kit).
@@ -113,8 +113,46 @@ pub const SNIPPETS: Table = Table {
     updated_at: Some("updated_at"),
 };
 
+/// Revision tracking (a separate layer; see src/db/schema.ts).
+pub const REVISIONS: Table = Table {
+    name: "revisions",
+    cols: &[
+        col("started_at", Kind::Ts),
+        opt("ended_at", Kind::Ts),
+        col("note", Kind::Text),
+        col("created_at", Kind::Ts),
+        col("updated_at", Kind::Ts),
+    ],
+    updated_at: Some("updated_at"),
+};
+
+pub const REVISION_ENTRIES: Table = Table {
+    name: "revision_entries",
+    cols: &[
+        fk("revision_id", "revisions", false),
+        fk("topic_id", "topics", false),
+        fk("pattern_id", "patterns", true),
+        col("status", Kind::Text),
+        col("note", Kind::Text),
+        col("created_at", Kind::Ts),
+        col("updated_at", Kind::Ts),
+    ],
+    updated_at: Some("updated_at"),
+};
+
+pub const REVISION_MARKS: Table = Table {
+    name: "revision_marks",
+    cols: &[
+        fk("topic_id", "topics", false),
+        fk("pattern_id", "patterns", true),
+        col("done_at", Kind::Ts),
+        col("created_at", Kind::Ts),
+    ],
+    updated_at: None,
+};
+
 /// Parent tables first (insert order); reverse for deletes.
-pub const ALL: [&Table; 4] = [&TOPICS, &PATTERNS, &PROBLEMS, &SNIPPETS];
+pub const ALL: [&Table; 7] = [&TOPICS, &PATTERNS, &PROBLEMS, &SNIPPETS, &REVISIONS, &REVISION_ENTRIES, &REVISION_MARKS];
 
 pub fn table(name: &str) -> Option<&'static Table> {
     ALL.into_iter().find(|t| t.name == name)
@@ -176,6 +214,37 @@ create table if not exists snippets (
   updated_at text not null
 );
 create index if not exists snippets_problem_idx on snippets(problem_id);
+
+create table if not exists revisions (
+  id integer primary key,
+  started_at text not null,
+  ended_at text,
+  note text not null default '',
+  created_at text not null,
+  updated_at text not null
+);
+
+create table if not exists revision_entries (
+  id integer primary key,
+  revision_id integer not null references revisions(id) on delete cascade,
+  topic_id integer not null references topics(id) on delete cascade,
+  pattern_id integer references patterns(id) on delete cascade,
+  status text not null default 'revised',
+  note text not null default '',
+  created_at text not null,
+  updated_at text not null
+);
+create index if not exists revision_entries_revision_idx on revision_entries(revision_id);
+create index if not exists revision_entries_topic_idx on revision_entries(topic_id);
+
+create table if not exists revision_marks (
+  id integer primary key,
+  topic_id integer not null references topics(id) on delete cascade,
+  pattern_id integer references patterns(id) on delete cascade,
+  done_at text not null,
+  created_at text not null
+);
+create index if not exists revision_marks_topic_idx on revision_marks(topic_id);
 
 -- Local changes not yet on the server, oldest first.
 --   insert: data = { col: value, ... }        (row_id is a negative local id)

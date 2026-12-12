@@ -45,6 +45,23 @@ create table snippets (
   sort_order integer not null default 0,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
+create table revisions (
+  id serial primary key, started_at timestamptz not null default now(), ended_at timestamptz,
+  note text not null default '',
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create table revision_entries (
+  id serial primary key, revision_id integer not null references revisions(id) on delete cascade,
+  topic_id integer not null references topics(id) on delete cascade,
+  pattern_id integer references patterns(id) on delete cascade,
+  status text not null default 'revised', note text not null default '',
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create table revision_marks (
+  id serial primary key, topic_id integer not null references topics(id) on delete cascade,
+  pattern_id integer references patterns(id) on delete cascade,
+  done_at timestamptz not null default now(), created_at timestamptz not null default now()
+);
 insert into topics (name, slug) values ('Arrays', 'arrays');
 insert into problems (topic_id, title, difficulty) values (1, 'Two Sum', 'Easy');
 "#;

@@ -28,6 +28,8 @@ import {
 } from "@/app/actions";
 import type { Status } from "@/db/schema";
 import type { BoardProblem } from "@/lib/queries";
+import type { RevisionData } from "@/lib/revision";
+import { MarkStatusDialog, RevisionDot } from "./Revision";
 import FilterMenu from "./FilterMenu";
 import { Ring, StatusDots } from "./kit";
 import {
@@ -98,10 +100,13 @@ export default function TopicBoard({
   topicId,
   patterns,
   problems,
+  revision,
 }: {
   topicId: number;
   patterns: PatternRef[];
   problems: BoardProblem[];
+  /** Revision snapshot: pattern dots + "Mark status" in the pattern menu. */
+  revision?: RevisionData;
 }) {
   const [items, addOp] = useOptimistic(problems, apply);
   const [pending, start] = useTransition();
@@ -117,6 +122,7 @@ export default function TopicBoard({
   const [dragPat, setDragPat] = useState<number | null>(null);
   // Pattern drop target: insert before this pattern id (null = after the last pattern).
   const [patDrop, setPatDrop] = useState<{ beforeId: number | null } | null>(null);
+  const [marking, setMarking] = useState<PatternRef | null>(null);
 
   const run = (op: Op | null, action: () => Promise<unknown>) =>
     start(async () => {
@@ -330,7 +336,10 @@ export default function TopicBoard({
                     onClick={() => toggleGroup(g.key)}
                     className="flex min-h-14 min-w-0 flex-1 flex-col justify-center text-left"
                   >
-                    <span className={cn("truncate text-[15px] font-medium", g.id == null ? "text-mute italic" : "text-ink")}>{g.name}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={cn("truncate text-[15px] font-medium", g.id == null ? "text-mute italic" : "text-ink")}>{g.name}</span>
+                      {g.id != null && <RevisionDot data={revision} topicId={topicId} patternId={g.id} />}
+                    </span>
                     <span className="text-xs text-mute">
                       {all.length === 0
                         ? "Empty"
@@ -352,6 +361,9 @@ export default function TopicBoard({
                       <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
+                      {revision && (
+                        <DropdownMenuItem onSelect={() => setMarking({ id: g.id!, name: g.name })}>Mark status…</DropdownMenuItem>
+                      )}
                       <DropdownMenuItem onSelect={() => setRenaming({ id: g.id!, name: g.name })}>Rename</DropdownMenuItem>
                       <DropdownMenuItem disabled={gi === 0} onSelect={() => run(null, () => shiftPattern(g.id!, -1))}>
                         Move up
@@ -477,6 +489,7 @@ export default function TopicBoard({
           <Plus className="size-4" /> Add pattern
         </button>
       )}
+      {revision && <MarkStatusDialog data={revision} topicId={topicId} pattern={marking} onClose={() => setMarking(null)} />}
     </div>
   );
 }
